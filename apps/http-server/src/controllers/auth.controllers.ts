@@ -1,65 +1,54 @@
 import { Request, Response } from "express";
-import jwt from "jsonwebtoken";
-import { signInSchema, signUpSchema } from "@repo/validation/user";
-import { JWT_SECRET } from "@repo/backend-common/env";
-import { prisma } from "@repo/database/prisma";
+import { signInSchema, signUpSchema } from "@repo/validation/auth";
+import { generateToken } from "@repo/auth/jwt";
+import { ApiError } from "../utils/api-error";
+import { ApiResponse } from "../utils/api-response";
+import responseMessage from "../constants/response-message";
 
-const signUpHandler = async function (req: Request, res: Response) {
-  try {
-    const response = signUpSchema.parse(req.body);
-    const { username, email, password } = response;
+const signup = function (req: Request, res: Response) {
+  const parsed = signUpSchema.safeParse(req.body);
 
-    const userExists = await prisma.user.findFirst({
-      where: { email },
-    });
-
-    if (userExists) {
-      res.status(409).json({ message: "User already exists!" });
-      return;
-    }
-
-    const user = await prisma.user.create({
-      data: {
-        email: email,
-        username: username,
-        password: password,
-      },
-    });
-
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET);
-
-    res.cookie("token", token);
-
-    res
-      .status(200)
-      .json({ token, user: { username: user.username, email: user.email } });
-  } catch (error) {
-    res.status(400).json(error);
+  if (!parsed.success) {
+    throw new ApiError(400, "Validation failed", parsed.error.issues);
   }
+
+  // prisma later
+
+  const user = { id: 1, username: "test", email: "test", password: "test" };
+
+  const token = generateToken({ userId: user.id }, "test");
+  res.cookie("token", token, {
+    httpOnly: true,
+    // secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+
+  ApiResponse.created(res, responseMessage.SUCCESS);
 };
 
-const signInHandler = async function (req: Request, res: Response) {
-  try {
-    const response = signInSchema.parse(req.body);
-    const { email, password } = response;
-    const user = await prisma.user.findFirst({ where: { email } });
-    if (!user) {
-      res.status(411).json({ message: "Invalid email or password" });
-      return;
-    }
-    const isPasswordCorrect = user.password === password;
-    if (isPasswordCorrect === false) {
-      res.status(411).json({ message: "Invalid email or password" });
-      return;
-    }
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET);
-    res.cookie("token", token);
-    res
-      .status(200)
-      .json({ token, user: { username: user.username, email: user.email } });
-  } catch (error) {
-    res.status(400).json(error);
+const signin = function (req: Request, res: Response) {
+  const parsed = signInSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new ApiError(400, "Validation failed", parsed.error.issues);
   }
+
+  const user = { id: 1, username: "test", email: "test", password: "test" };
+
+  const token = generateToken({ userId: user.id }, "test");
+
+  res.cookie("token", token, {
+    httpOnly: true,
+    // secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+
+  ApiResponse.ok(res, responseMessage.SUCCESS);
 };
 
-export { signInHandler, signUpHandler };
+const logout = function (_req: Request, res: Response) {
+  ApiResponse.ok(res, responseMessage.SUCCESS);
+};
+
+export { signup, signin, logout };

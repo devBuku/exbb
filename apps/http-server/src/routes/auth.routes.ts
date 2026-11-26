@@ -1,8 +1,11 @@
 import { Router } from "express";
-import { signInHandler, signUpHandler } from "../controllers/auth.controllers";
+import { logout, signin, signup } from "../controllers/auth.controllers";
+import { authGuard } from "../middlewares/auth.middleware";
 
 const authRouter = Router();
 
-authRouter.post("/signup", signUpHandler);
-authRouter.post("/signin", signInHandler);
+authRouter.post("/signup", signup);
+authRouter.post("/signin", signin);
+authRouter.get("/logout", authGuard, logout);
+
 export default authRouter;
