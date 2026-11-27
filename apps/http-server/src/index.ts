@@ -2,7 +2,7 @@ import "dotenv/config";
 import express, { Express, Request, Response } from "express";
 import cookieParser from "cookie-parser";
 import authRouter from "./routes/auth.routes";
-import { errorMiddleware } from "./controllers/error.middleware";
+import { errorMiddleware } from "./middlewares/error.middleware";
 import roomRouter from "./routes/room.routes";
 import { PORT } from "./config/env";
 import { HTTP_STATUS } from "./constants/http";
