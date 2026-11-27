@@ -4,25 +4,27 @@ import { generateToken } from "@repo/auth/jwt";
 import { ApiError } from "../utils/api-error";
 import { ApiResponse } from "../utils/api-response";
 import responseMessage from "../constants/response-message";
+import { HTTP_STATUS } from "../constants/http";
+import { JWT_SECRET } from "../config/env";
+import { authCookieOptions } from "../config/cookie";
 
 const signup = function (req: Request, res: Response) {
   const parsed = signUpSchema.safeParse(req.body);
 
   if (!parsed.success) {
-    throw new ApiError(400, "Validation failed", parsed.error.issues);
+    throw new ApiError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Validation failed",
+      parsed.error.issues,
+    );
   }
 
   // prisma later
 
   const user = { id: 1, username: "test", email: "test", password: "test" };
 
-  const token = generateToken({ userId: user.id }, "test");
-  res.cookie("token", token, {
-    httpOnly: true,
-    // secure: env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
+  const token = generateToken({ userId: user.id }, JWT_SECRET);
+  res.cookie("token", token, authCookieOptions);
 
   ApiResponse.created(res, responseMessage.SUCCESS);
 };
@@ -30,19 +32,18 @@ const signup = function (req: Request, res: Response) {
 const signin = function (req: Request, res: Response) {
   const parsed = signInSchema.safeParse(req.body);
   if (!parsed.success) {
-    throw new ApiError(400, "Validation failed", parsed.error.issues);
+    throw new ApiError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Validation failed",
+      parsed.error.issues,
+    );
   }
 
   const user = { id: 1, username: "test", email: "test", password: "test" };
 
-  const token = generateToken({ userId: user.id }, "test");
+  const token = generateToken({ userId: user.id }, JWT_SECRET);
 
-  res.cookie("token", token, {
-    httpOnly: true,
-    // secure: env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
+  res.cookie("token", token, authCookieOptions);
 
   ApiResponse.ok(res, responseMessage.SUCCESS);
 };

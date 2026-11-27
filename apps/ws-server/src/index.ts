@@ -1,6 +1,8 @@
+import "dotenv/config";
 import { WebSocketServer } from "ws";
+import { PORT } from "./config/env";
 
-const wss = new WebSocketServer({ port: 3003 });
+const wss = new WebSocketServer({ port: parseInt(PORT) });
 
 wss.on("connection", function connection(ws) {
   ws.on("error", console.error);

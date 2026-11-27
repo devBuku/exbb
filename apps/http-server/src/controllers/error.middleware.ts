@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import responseMessage from "../constants/response-message";
+import { HTTP_STATUS } from "../constants/http";
 import { ApiError } from "../utils/api-error";
 
 const errorMiddleware = function (
@@ -22,14 +23,14 @@ const errorMiddleware = function (
   }
 
   if (err instanceof SyntaxError && "body" in err) {
-    res.status(400).json({
+    res.status(HTTP_STATUS.BAD_REQUEST).json({
       message: "Invalid JSON body",
     });
     return;
   }
 
   console.error(err);
-  res.status(500).json({
+  res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
     message: responseMessage.SOMETHIN_WENT_WRONG,
   });
 };

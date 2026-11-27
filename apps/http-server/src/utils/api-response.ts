@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { HTTP_STATUS } from "../constants/http";
 
 class ApiResponse<T> {
   statusCode?: number;
@@ -10,36 +11,36 @@ class ApiResponse<T> {
     if (statusCode) this.statusCode = statusCode;
     if (data !== undefined) this.data = data;
     if (message) this.message = message;
-    if (statusCode) this.success = statusCode < 400;
+    if (statusCode) this.success = statusCode < HTTP_STATUS.BAD_REQUEST;
   }
 
   //  2xx Success Responses
 
   static ok<T>(res: Response, data?: T, message?: string): void {
     if (data !== undefined && data !== null) {
-      res.status(200).json(data);
+      res.status(HTTP_STATUS.OK).json(data);
     } else if (message) {
-      res.status(200).json({ message });
+      res.status(HTTP_STATUS.OK).json({ message });
     } else {
-      res.status(200).send();
+      res.status(HTTP_STATUS.OK).send();
     }
   }
 
   static created(res: Response, message?: string, location?: string): void {
     if (location) res.location(location);
     if (message) {
-      res.status(201).json({ message });
+      res.status(HTTP_STATUS.CREATED).json({ message });
     } else {
-      res.status(201).send();
+      res.status(HTTP_STATUS.CREATED).send();
     }
   }
 
   static accepted(res: Response): void {
-    res.status(202).send();
+    res.status(HTTP_STATUS.ACCEPTED).send();
   }
 
   static noContent(res: Response): void {
-    res.status(204).send();
+    res.status(HTTP_STATUS.NO_CONTENT).send();
   }
 }
 

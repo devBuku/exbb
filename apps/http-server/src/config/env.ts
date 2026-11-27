@@ -1,0 +1,14 @@
+import { HTTP_STATUS } from "../constants/http";
+import { ApiError } from "../utils/api-error";
+
+function getEnv(key: string, defaultValue?: string): string {
+  const value = process.env[key] ?? defaultValue;
+  if (value === undefined) throw new ApiError(HTTP_STATUS.INTERNAL_SERVER_ERROR, `${key} not found!`);
+  return value;
+}
+
+export const PORT = getEnv("PORT", "3001");
+export const NODE_ENV = getEnv("NODE_ENV", "development");
+export const DATABASE_URL = getEnv("DATABASE_URL");
+export const DB_NAME = getEnv("DB_NAME");
+export const JWT_SECRET=getEnv("JWT_SECRET")
