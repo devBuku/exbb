@@ -1,19 +1,34 @@
 import jwt from "jsonwebtoken";
+import type { JWTPayload } from "./types";
 
 const generateToken = function (
-  payload: object,
+  payload: JWTPayload,
   secret: string,
   options?: object,
 ): string {
   return jwt.sign(payload, secret, options);
 };
 
-const verifyToken = function (token: string, secret: string): object | null {
+const isJWTPayload = function (value: unknown): value is JWTPayload {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "userId" in value &&
+    typeof value.userId === "string"
+  );
+};
+
+const verifyToken = function (
+  token: string,
+  secret: string,
+): JWTPayload | null {
   try {
-    return jwt.verify(token, secret) as object;
-  } catch (error) {
+    const decoded: unknown = jwt.verify(token, secret);
+    return isJWTPayload(decoded) ? decoded : null;
+  } catch {
     return null;
   }
 };
 
+export type { JWTPayload } from "./types";
 export { generateToken, verifyToken };

@@ -1915,6 +1915,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"cookie@npm:^2.0.2":
+  version: 2.0.2
+  resolution: "cookie@npm:2.0.2"
+  checksum: 10c0/66d33eaa2371c25ead26065d8f753d5e0a87e6cfcd7cc975c86dcd83b6ac961608be49302874d9c95b353275d4c289e32842770e4feb6ac5a7fdad0a65e2816e
+  languageName: node
+  linkType: hard
+
 "cross-spawn@npm:^7.0.6":
   version: 7.0.6
   resolution: "cross-spawn@npm:7.0.6"
@@ -4071,8 +4078,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "ws-server@workspace:apps/ws-server"
   dependencies:
+    "@repo/auth": "workspace:*"
     "@repo/typescript-config": "npm:*"
     "@types/ws": "npm:^8.18.2"
+    cookie: "npm:^2.0.2"
     dotenv: "npm:^18.0.10"
     ws: "npm:^8.23.0"
   languageName: unknown

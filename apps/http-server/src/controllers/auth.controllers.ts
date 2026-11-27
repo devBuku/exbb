@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { signInSchema, signUpSchema } from "@repo/validation/auth";
 import { generateToken } from "@repo/auth/jwt";
+import type { JWTPayload } from "@repo/auth/types";
 import { ApiError } from "../utils/api-error";
 import { ApiResponse } from "../utils/api-response";
 import responseMessage from "../constants/response-message";
@@ -21,9 +22,10 @@ const signup = function (req: Request, res: Response) {
 
   // prisma later
 
-  const user = { id: 1, username: "test", email: "test", password: "test" };
+  const user = { id: "1", username: "test", email: "test", password: "test" };
 
-  const token = generateToken({ userId: user.id }, JWT_SECRET);
+  const payload: JWTPayload = { userId: user.id };
+  const token = generateToken(payload, JWT_SECRET);
   res.cookie("token", token, authCookieOptions);
 
   ApiResponse.created(res, responseMessage.SUCCESS);
@@ -39,9 +41,10 @@ const signin = function (req: Request, res: Response) {
     );
   }
 
-  const user = { id: 1, username: "test", email: "test", password: "test" };
+  const user = { id: "1", username: "test", email: "test", password: "test" };
 
-  const token = generateToken({ userId: user.id }, JWT_SECRET);
+  const payload: JWTPayload = { userId: user.id };
+  const token = generateToken(payload, JWT_SECRET);
 
   res.cookie("token", token, authCookieOptions);
 

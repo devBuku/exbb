@@ -1,4 +1,4 @@
-import { JWTPayload } from "./auth.type";
+import type { JWTPayload } from "@repo/auth/types";
 
 declare global {
     namespace Express {

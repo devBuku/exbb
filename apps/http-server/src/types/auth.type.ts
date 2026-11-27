@@ -1,8 +1,5 @@
 import { Request } from "express";
-
-export interface JWTPayload {
-  userId: string;
-}
+import type { JWTPayload } from "@repo/auth/types";
 
 export interface AuthRequest extends Request {
   user?: JWTPayload;
