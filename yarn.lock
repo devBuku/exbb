@@ -1574,7 +1574,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@repo/database@workspace:packages/database":
+"@repo/database@workspace:*, @repo/database@workspace:packages/database":
   version: 0.0.0-use.local
   resolution: "@repo/database@workspace:packages/database"
   dependencies:
@@ -3714,6 +3714,7 @@ __metadata:
   resolution: "http-server@workspace:apps/http-server"
   dependencies:
     "@repo/auth": "workspace:*"
+    "@repo/database": "workspace:*"
     "@repo/typescript-config": "workspace:*"
     "@repo/validation": "workspace:*"
     "@types/cookie-parser": "npm:^1"

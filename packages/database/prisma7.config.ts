@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
+// @ts-ignore
 const databaseUrl = process.env.DATABASE_URL;
 
 export default defineConfig({

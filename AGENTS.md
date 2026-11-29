@@ -11,27 +11,30 @@ This block is written and re-added by `turbo` before repository-scoped commands 
 
 # exbb
 
-Turborepo monorepo: Yarn 4.19.0 workspaces (`nodeLinker: node-modules`), Node >= 24. Root scripts are the intended entrypoints: `yarn dev`, `yarn build`, `yarn lint`, `yarn check-types`, `yarn format`, `yarn docker:up|down|stop|logs`.
+Yarn 4.19.0 workspaces (`nodeLinker: node-modules`), Node >= 24. Use root scripts: `yarn dev`, `yarn build`, `yarn lint`, `yarn check-types`, `yarn format`, `yarn db:generate|migrate|deploy`, `yarn docker:up|down|stop|logs`.
 
 ## Verification
 
-- `yarn lint` only runs in `web` and `@repo/ui`; the two server workspaces have no `lint` script. `yarn check-types` and `yarn build` cover all three apps.
-- No test framework/scripts, CI workflows, or git hooks exist yet — don't invent test commands.
-- Root-only dev binaries (`typescript`, `tsx`, `turbo`) are not declared in the server/UI workspaces. Root `yarn build`/`yarn dev` works because turbo adds root `node_modules/.bin` to PATH; `yarn workspace http-server build` and `yarn workspace @repo/ui generate:component` fail with `command not found`. Use root scripts, or declare the binary in that workspace.
-- `web` typecheck is `next typegen && tsc --noEmit`; typegen must run first (generates `.next/types/**`, included in tsconfig).
-- Shared ESLint config loads `eslint-plugin-only-warn`, but `web`/`@repo/ui` scripts use `--max-warnings 0` — warnings still fail the task.
+- No test framework, CI workflow, or git hooks exist; don't invent test commands.
+- `yarn lint` only runs in `web` and `@repo/ui`. Both use `--max-warnings 0`; `eslint-plugin-only-warn` still makes warnings fail.
+- `yarn check-types` covers `web`, both servers, and `@repo/database`; `web` runs `next typegen && tsc --noEmit`, so `.next/types/**` must be generated first.
+- `yarn build` builds the three apps and runs `@repo/database#db:generate` first. The generated Prisma client is a prerequisite, not committed.
 - `yarn format` writes only `**/*.{ts,tsx,md}` with Prettier defaults (no config file).
+- Servers do not declare `tsx`/`typescript`; direct workspace commands can fail (`yarn workspace http-server build` → `command not found: tsc`, `yarn workspace @repo/ui generate:component` → `command not found: turbo`). Use root scripts or declare the binary in that workspace.
 
 ## Layout / entrypoints
 
-- `apps/web` — Next.js 16 App Router, port 3000 from `next dev --port 3000`; starter UI at `app/page.tsx`, imports `@repo/ui/button`.
-- `apps/http-server` — Express 5 API, entry `src/index.ts`, port **3001** hardcoded in source; routes in `src/routes/`. The `/api/auth` routes are handlerless stubs that throw `TypeError: argument handler is required` at startup under Express 5, so `yarn dev` currently crashes here. `/health` is the only working route.
-- `apps/ws-server` — `ws` echo server, entry `src/index.ts`, port **3003** hardcoded; no rooms/auth yet.
-- `packages/ui` — components exported as raw `.tsx` (`exports: "./*": "./src/*.tsx"`); no build step. `@repo/eslint-config` and `@repo/typescript-config` are config-only packages.
+- `apps/web` — Next.js 16 App Router, `next dev --port 3000`; starter page imports `@repo/ui/button`.
+- `apps/http-server` — Express 5 API, `src/index.ts`, `PORT` default 3001. `/api/auth/signup|signin|logout` validate input and use a `token` cookie, but return a fake user (`userId: "1"`) with no DB persistence. `/api/room/create` is dummy; `/health` is real.
+- `apps/ws-server` — `ws` server, `src/index.ts`, `PORT` default 3002. It validates the `token` cookie/JWT before echoing messages; no room logic yet.
+- `@repo/auth` — shared JWT helpers; `JWTPayload.userId` must be a string. `verifyToken` returns `null` on invalid, expired, or mismatched payloads.
+- `@repo/validation`, `@repo/auth`, `@repo/ui`, and `@repo/database` export raw source (`.ts`/`.tsx`), not built packages. `@repo/eslint-config` and `@repo/typescript-config` are config-only.
 
-## Environment / infra
+## Database / env
 
 - Postgres via `yarn docker:up`: `pgvector/pgvector:pg18`, bound to `127.0.0.1:5432`; db/user/password `exbb`/`postgres`/`postgres`; named volume `exbb_pgdata`.
-- Only env template is `apps/http-server/.env.example` (`DATABASE_URL=...`); `.env*` files are gitignored. No current source reads `process.env`, and no dotenv/Prisma/DB client is wired up — don't assume env loading exists.
-- Root `README.md` is the stale create-turbo template (mentions a `docs` app that does not exist). Trust manifests and source over it.
-
+- Env templates: `apps/http-server/.env.example` (`NODE_ENV`, `PORT`, `JWT_SECRET`) and `packages/database/.env.example` (`DATABASE_URL=.../exbb`). `.env*` files are gitignored; each process loads `.env` from its workspace via `dotenv/config`.
+- Prisma 7 config is `packages/database/prisma7.config.ts` (auto-discovered by installed 7.10.1); schema/migrations are under `packages/database/prisma`. The generated client goes to `packages/database/src/generated/prisma` and is gitignored.
+- `schema.prisma` has no datasource URL: CLI commands get it from `prisma7.config.ts` when `DATABASE_URL` is set; runtime `@repo/database/client` requires `DATABASE_URL`. `db:generate` works without the variable; `db:migrate` and `db:deploy` need it.
+- When adding internal dependencies, prefer `workspace:*` for versionless packages (`@repo/auth`, `@repo/validation`, `@repo/database`); plain `*` has caused registry resolution/404 during install.
+- Root `README.md` is a stale create-turbo template (mentions a nonexistent `docs` app). Trust manifests and source over it.
