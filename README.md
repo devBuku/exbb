@@ -1,159 +1,46 @@
-# Turborepo starter
+# exbb
 
-This Turborepo starter is maintained by the Turborepo core team.
+A Turborepo monorepo with a Next.js web app, an Express HTTP API, and a WebSocket server backed by Postgres (Prisma + pgvector).
 
-## Using this example
+## Prerequisites
 
-Run the following command:
+Node >= 24 and Yarn 4.19.0. Optionally Docker for Postgres.
 
-```sh
-npx create-turbo@latest
-```
-
-## What's inside?
-
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+## Getting started
 
 ```sh
-cd my-turborepo
-turbo build
+yarn install
+cp apps/http-server/.env.example apps/http-server/.env
+cp apps/ws-server/.env.example apps/ws-server/.env
+cp packages/database/.env.example packages/database/.env
+yarn docker:up
+yarn db:migrate
+yarn dev
 ```
 
-Without global `turbo`, use your package manager:
+## Apps and packages
 
-```sh
-cd my-turborepo
-npx turbo build
-yarn exec turbo build
-yarn exec turbo build
-```
+- `apps/web` — [Next.js](https://nextjs.org/) App Router app, port 3000
+- `apps/http-server` — [Express](https://expressjs.com/) API, port 3001
+- `apps/ws-server` — WebSocket server (`ws`), port 3002
+- `@repo/database` — [Prisma](https://www.prisma.io/) client and schema
+- `@repo/auth` — auth helpers (JWT)
+- `@repo/validation` — shared validation
+- `@repo/ui` — shared React components
+- `@repo/eslint-config`, `@repo/typescript-config` — shared configs
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+## Scripts
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+| Command                                     | Description                          |
+| ------------------------------------------- | ------------------------------------ |
+| `yarn dev`                                  | Run all apps in watch mode           |
+| `yarn build`                                | Build all apps                       |
+| `yarn lint`                                 | Lint `web` and `@repo/ui`            |
+| `yarn check-types`                          | Type-check all workspaces            |
+| `yarn format`                               | Format `ts`/`tsx`/`md` with Prettier |
+| `yarn db:generate`                          | Generate the Prisma client           |
+| `yarn db:migrate`                           | Create and apply a migration         |
+| `yarn db:deploy`                            | Apply migrations                     |
+| `yarn docker:up` / `down` / `stop` / `logs` | Manage the Postgres container        |
 
-```sh
-turbo build --filter=docs
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo build --filter=docs
-yarn exec turbo build --filter=docs
-yarn exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-yarn exec turbo dev
-yarn exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-yarn exec turbo dev --filter=web
-yarn exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-yarn exec turbo login
-yarn exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-yarn exec turbo link
-yarn exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+Run `yarn <script> --filter=<workspace>` (or use `turbo` directly) to target a single package.
