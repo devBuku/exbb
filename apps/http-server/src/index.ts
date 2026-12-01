@@ -6,8 +6,9 @@ import { errorMiddleware } from "./middlewares/error.middleware";
 import roomRouter from "./routes/room.routes";
 import { PORT } from "./config/env";
 import { HTTP_STATUS } from "./constants/http";
+import chatRouter from "./routes/chat.routes";
 
-const app: Express = express();
+export const app: Express = express();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -15,12 +16,13 @@ app.use(cookieParser());
 
 app.use("/api/auth", authRouter);
 app.use("/api/room", roomRouter);
+app.use("/api/chat", chatRouter);
 
 app.get("/health", function (req: Request, res: Response) {
   res.status(HTTP_STATUS.OK).json({ message: "I am healthy!" });
 });
 app.use(errorMiddleware);
 
-app.listen(PORT, function () {
+export const server = app.listen(PORT, function () {
   console.log(`Server is listening on port: ${PORT}`);
 });

@@ -28,20 +28,22 @@ const signup = async function (req: Request, res: Response) {
   if (alreadyExists)
     throw new ApiError(HTTP_STATUS.DUPLICATE_ENTRY, "User already exists");
 
-  const user = await prisma.user.create({
-    // TODO: Hash the password
-    data: parsed.data,
-  }).catch((error: unknown) => {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
-      throw new ApiError(HTTP_STATUS.DUPLICATE_ENTRY, "User already exists");
-    }
-    throw error;
-  });
+  const user = await prisma.user
+    .create({
+      // TODO: Hash the password
+      data: parsed.data,
+    })
+    .catch((error: unknown) => {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2002"
+      ) {
+        throw new ApiError(HTTP_STATUS.DUPLICATE_ENTRY, "User already exists");
+      }
+      throw error;
+    });
 
   const payload: JWTPayload = { userId: user.id };
   const token = generateToken(payload, JWT_SECRET);
@@ -77,6 +79,7 @@ const signin = async function (req: Request, res: Response) {
 };
 
 const logout = function (_req: Request, res: Response) {
+  // res.clearCookie('token');
   ApiResponse.ok(res, responseMessage.SUCCESS);
 };
 

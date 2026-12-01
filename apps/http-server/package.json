@@ -3,15 +3,22 @@
   "packageManager": "yarn@4.19.0",
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
+    "@swc/core": "^1.16.22",
+    "@swc/jest": "^0.2.39",
     "@types/cookie-parser": "^1",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.11"
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "@types/supertest": "^7.2.1",
+    "jest": "^30.5.2",
+    "supertest": "^7.3.2"
   },
   "scripts": {
     "build": "tsc -b",
     "check-types": "tsc --noEmit",
     "start": "node ./dist/index.js",
-    "dev": "tsx watch ./src/index.ts"
+    "dev": "tsx watch ./src/index.ts",
+    "test": "jest --runInBand"
   },
   "dependencies": {
     "@repo/auth": "workspace:*",
