@@ -29,6 +29,7 @@ const signup = async function (req: Request, res: Response) {
     throw new ApiError(HTTP_STATUS.DUPLICATE_ENTRY, "User already exists");
 
   const user = await prisma.user.create({
+    // TODO: Hash the password
     data: parsed.data,
   }).catch((error: unknown) => {
     if (

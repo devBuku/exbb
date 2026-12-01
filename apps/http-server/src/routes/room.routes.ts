@@ -1,10 +1,9 @@
 import { Router } from "express";
 import { authGuard } from "../middlewares/auth.middleware";
+import { createRoom } from "../controllers/room.controllers";
 
 const roomRouter = Router();
 
-roomRouter.post("/create", authGuard, function (req, res) {
-  res.json("Dummy Data!");
-});
+roomRouter.post("/create", authGuard, createRoom);
 
 export default roomRouter;
