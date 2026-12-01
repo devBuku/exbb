@@ -8,8 +8,9 @@ import responseMessage from "../constants/response-message";
 import { HTTP_STATUS } from "../constants/http";
 import { JWT_SECRET } from "../config/env";
 import { authCookieOptions } from "../config/cookie";
+import prisma from "@repo/database/client";
 
-const signup = function (req: Request, res: Response) {
+const signup = async function (req: Request, res: Response) {
   const parsed = signUpSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -20,9 +21,26 @@ const signup = function (req: Request, res: Response) {
     );
   }
 
-  // prisma later
+  const alreadyExists = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+  });
 
-  const user = { id: "1", username: "test", email: "test", password: "test" };
+  if (alreadyExists)
+    throw new ApiError(HTTP_STATUS.DUPLICATE_ENTRY, "User already exists");
+
+  const user = await prisma.user.create({
+    data: parsed.data,
+  }).catch((error: unknown) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      throw new ApiError(HTTP_STATUS.DUPLICATE_ENTRY, "User already exists");
+    }
+    throw error;
+  });
 
   const payload: JWTPayload = { userId: user.id };
   const token = generateToken(payload, JWT_SECRET);
@@ -31,7 +49,7 @@ const signup = function (req: Request, res: Response) {
   ApiResponse.created(res, responseMessage.SUCCESS);
 };
 
-const signin = function (req: Request, res: Response) {
+const signin = async function (req: Request, res: Response) {
   const parsed = signInSchema.safeParse(req.body);
   if (!parsed.success) {
     throw new ApiError(
@@ -41,7 +59,13 @@ const signin = function (req: Request, res: Response) {
     );
   }
 
-  const user = { id: "1", username: "test", email: "test", password: "test" };
+  const user = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+  });
+
+  if (!user || user.password !== parsed.data.password) {
+    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
+  }
 
   const payload: JWTPayload = { userId: user.id };
   const token = generateToken(payload, JWT_SECRET);
