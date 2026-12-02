@@ -1,26 +1,36 @@
 import { generateToken, verifyToken } from "@repo/auth/jwt";
 import prisma from "@repo/database/client";
 import request from "supertest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type Mock,
+} from "vitest";
 import { app, server } from "../index";
 
 // These tests exercise the real Express routes and middleware. Only Prisma is
 // replaced: we care about status codes, cookies, validation and query arguments,
 // not about a live database.
-jest.mock("@repo/database/client", () => ({
+vi.mock("@repo/database/client", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn(), create: jest.fn() },
-    room: { findUnique: jest.fn(), create: jest.fn() },
-    chat: { findMany: jest.fn() },
+    user: { findUnique: vi.fn(), create: vi.fn() },
+    room: { findUnique: vi.fn(), create: vi.fn() },
+    chat: { findMany: vi.fn() },
   },
 }));
 
 const JWT_SECRET = "test-secret";
 
 type PrismaMock = {
-  user: { findUnique: jest.Mock; create: jest.Mock };
-  room: { findUnique: jest.Mock; create: jest.Mock };
-  chat: { findMany: jest.Mock };
+  user: { findUnique: Mock; create: Mock };
+  room: { findUnique: Mock; create: Mock };
+  chat: { findMany: Mock };
 };
 
 const db = prisma as unknown as PrismaMock;
@@ -48,7 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -160,7 +170,7 @@ describe("signup", () => {
   });
 
   test("turns an unexpected Prisma error into a 500 response", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     db.user.create.mockRejectedValueOnce(new Error("database down"));
 
     const response = await request(app).post("/api/auth/signup").send({
@@ -257,7 +267,7 @@ describe("logout", () => {
 
   // KNOWN BUG (expected failure): logout returns success but never expires the
   // token cookie, so the client stays authenticated.
-  test.failing("clears the token cookie on logout", async () => {
+  test.fails("clears the token cookie on logout", async () => {
     const response = await request(app)
       .get("/api/auth/logout")
       .set("Cookie", authCookie());
@@ -364,7 +374,7 @@ describe("chat history", () => {
   });
 
   test("turns a Prisma error into a 500 response", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     db.room.findUnique.mockRejectedValueOnce(new Error("database down"));
 
     const response = await request(app)

@@ -1,17 +1,28 @@
 import { once } from "node:events";
 import { generateToken } from "@repo/auth/jwt";
 import prisma from "@repo/database/client";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type Mock,
+} from "vitest";
 import WebSocket from "ws";
 import { users, wss } from "../index";
 
 // Prisma is mocked because these tests are about the WebSocket protocol, not
 // about a database. The import above still gets the real TypeScript types; at
-// runtime Jest replaces the module with these two spies.
-jest.mock("@repo/database/client", () => ({
+// runtime Vitest replaces the module with these two spies.
+vi.mock("@repo/database/client", () => ({
   __esModule: true,
   default: {
-    room: { findUnique: jest.fn() },
-    chat: { create: jest.fn() },
+    room: { findUnique: vi.fn() },
+    chat: { create: vi.fn() },
   },
 }));
 
@@ -19,8 +30,8 @@ const JWT_SECRET = "test-secret";
 const TEST_ROOM_ID = 7;
 
 type PrismaMock = {
-  room: { findUnique: jest.Mock };
-  chat: { create: jest.Mock };
+  room: { findUnique: Mock };
+  chat: { create: Mock };
 };
 
 const db = prisma as unknown as PrismaMock;
@@ -100,7 +111,7 @@ async function connect(cookie?: string): Promise<Client> {
     cookie ? { headers: { cookie } } : undefined,
   );
   // Rejected connections close while the handshake is finishing; swallowing
-  // the client-side error keeps Jest from reporting an unhandled error event.
+  // the client-side error keeps Vitest from reporting an unhandled error event.
   ws.on("error", () => {});
   clients.add(ws);
   const client = trackClient(ws);
@@ -153,7 +164,7 @@ afterEach(() => {
   for (const ws of clients) ws.terminate();
   clients.clear();
   users.length = 0;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -206,7 +217,7 @@ describe("connection management", () => {
 
   // KNOWN BUG (expected failure): the connection handler never registers a
   // "close" listener, so users[] is not cleaned up on disconnect.
-  test.failing(
+  test.fails(
     "removes a disconnected user from the active users collection",
     async () => {
       const client = await connectAuthenticated("alice-id");
@@ -244,7 +255,7 @@ describe("room management", () => {
 
   // KNOWN GAP (expected failure): there is no duplicate-subscription check;
   // join_room pushes the slug every time it is received.
-  test.failing(
+  test.fails(
     "joining the same room twice does not create duplicate subscriptions",
     async () => {
       const client = await connectAuthenticated();
@@ -429,7 +440,7 @@ describe("database interactions", () => {
   });
 
   test("reports a room lookup error and remains usable", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const client = await connectAuthenticated();
     send(client, { type: "join_room", roomId: "general" });
     await waitUntilHandled(client);
@@ -451,7 +462,7 @@ describe("database interactions", () => {
   });
 
   test("reports a persistence error and remains usable", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const client = await connectAuthenticated();
     send(client, { type: "join_room", roomId: "general" });
     await waitUntilHandled(client);

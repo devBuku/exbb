@@ -3,19 +3,17 @@
   "packageManager": "yarn@4.19.0",
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
-    "@swc/core": "^1.16.22",
-    "@swc/jest": "^0.2.39",
-    "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
-    "jest": "^30.5.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "build": "tsc -b",
     "check-types": "tsc --noEmit",
     "start": "node ./dist/index.js",
     "dev": "tsx watch ./src/index.ts",
-    "test": "jest --runInBand"
+    "test": "vitest run"
   },
   "dependencies": {
     "@repo/auth": "workspace:*",
