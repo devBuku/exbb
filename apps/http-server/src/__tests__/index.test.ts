@@ -352,7 +352,7 @@ describe("chat history", () => {
       .set("Cookie", authCookie());
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual(chats);
+    expect(response.body).toEqual({ chats });
     expect(db.room.findUnique).toHaveBeenCalledWith({
       where: { slug: "general" },
     });

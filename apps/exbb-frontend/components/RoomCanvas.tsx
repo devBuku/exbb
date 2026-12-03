@@ -1,5 +1,7 @@
+"use client";
+
 import { WS_URL } from "@/app/config";
-import { useRef, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Canvas from "./Canvas";
 
 export default function RoomCanvas({ roomSlug }: { roomSlug: string }) {
@@ -12,15 +14,17 @@ export default function RoomCanvas({ roomSlug }: { roomSlug: string }) {
       ws.send(
         JSON.stringify({
           type: "join_room",
-          roomSlug,
+          roomId: roomSlug,
         }),
       );
     };
-  }, []);
+
+    return () => ws.close();
+  }, [roomSlug]);
 
   if (!socket) {
     return <div>Connecting to the server....</div>;
   }
 
-  return <Canvas roomSlug={roomSlug} />;
+  return <Canvas roomSlug={roomSlug} socket={socket} />;
 }

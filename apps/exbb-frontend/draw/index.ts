@@ -28,11 +28,23 @@ export async function initDraw(
   if (!ctx) return;
 
   socket.onmessage = (event) => {
-    const message = JSON.parse(event.data);
-    if (message.type === "chat") {
+    let message;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+
+    if (message.type !== "chat") return;
+
+    try {
       const parsedShape = JSON.parse(message.message);
-      existingShapes.push(parsedShape);
-      clearCanvas(ctx, canvas, existingShapes);
+      if (parsedShape?.type === "rect") {
+        existingShapes.push(parsedShape);
+        clearCanvas(ctx, canvas, existingShapes);
+      }
+    } catch {
+      // Ignore messages that are not drawing shapes.
     }
   };
 
@@ -43,15 +55,17 @@ export async function initDraw(
   let startY = 0;
 
   canvas.addEventListener("mousedown", (e) => {
+    const rect = canvas.getBoundingClientRect();
     clicked = true;
-    startX = e.clientX;
-    startY = e.clientY;
+    startX = e.clientX - rect.left;
+    startY = e.clientY - rect.top;
   });
 
   canvas.addEventListener("mouseup", (e) => {
+    const rect = canvas.getBoundingClientRect();
     clicked = false;
-    const width = e.clientX - startX;
-    const height = e.clientY - startY;
+    const width = e.clientX - rect.left - startX;
+    const height = e.clientY - rect.top - startY;
     const shape: Shape = {
       type: "rect",
       x: startX,
@@ -63,6 +77,7 @@ export async function initDraw(
     socket.send(
       JSON.stringify({
         type: "chat",
+        roomId: roomSlug,
         message: JSON.stringify(shape),
       }),
     );
@@ -70,8 +85,9 @@ export async function initDraw(
 
   canvas.addEventListener("mousemove", (e) => {
     if (clicked) {
-      const width = e.clientX - startX;
-      const height = e.clientY - startY;
+      const rect = canvas.getBoundingClientRect();
+      const width = e.clientX - rect.left - startX;
+      const height = e.clientY - rect.top - startY;
 
       clearCanvas(ctx, canvas, existingShapes);
 
@@ -100,13 +116,26 @@ function clearCanvas(
 }
 
 async function getExistingShapesFromServer(roomSlug: string) {
-  const response = await axios.get(`${HTTP_BACKEND_URL}/api/chat/${roomSlug}`);
-  const messages = response.data.chats;
+  try {
+    const response = await axios.get(`${HTTP_BACKEND_URL}/api/chat/${roomSlug}`, {
+      withCredentials: true,
+    });
+    const messages = response.data.chats ?? [];
+    const shapes: Shape[] = [];
 
-  const shapes = messages.map((x: { message: string }) => {
-    const messageData = JSON.parse(x.message);
-    return messageData;
-  });
+    messages.forEach((x: { message: string }) => {
+      try {
+        const messageData = JSON.parse(x.message);
+        if (messageData?.type === "rect") {
+          shapes.push(messageData);
+        }
+      } catch {
+        // Ignore messages that are not drawing shapes.
+      }
+    });
 
-  return shapes;
+    return shapes;
+  } catch {
+    return [];
+  }
 }
