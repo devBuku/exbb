@@ -5,22 +5,15 @@ not like live broadcasting where i will draw it on my canvas and other people wi
 because the second approach will strain the server and the network too much and it will be laggy and not smooth and it will be a bad experience for the users
  */
 
-"use client";
-import { initDraw } from "@/draw";
-import { useRef, useEffect } from "react";
+import RoomCanvas from "@/components/RoomCanvas";
 
-export default function Canvas() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+export default async function CanvasPage({
+  params,
+}: {
+  params: { roomSlug: string };
+}) {
+  const roomSlug = (await params).roomSlug;
+  console.log(roomSlug);
 
-  useEffect(() => {
-    if (canvasRef.current) {
-      initDraw(canvasRef.current);
-    }
-  }, [canvasRef]);
-
-  return (
-    <div>
-      <canvas ref={canvasRef} width={1080} height={720}></canvas>
-    </div>
-  );
+  return <RoomCanvas roomSlug={roomSlug} />;
 }

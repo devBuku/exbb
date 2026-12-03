@@ -20,7 +20,7 @@ const getChats = async function (req: Request, res: Response) {
     orderBy: { id: "desc" },
     take: 50,
   });
-  res.json(chats);
+  res.json({ chats });
 };
 
 export { getChats };
