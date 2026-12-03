@@ -8,56 +8,79 @@ import {
   beforeEach,
   describe,
   expect,
-  test,
+  it,
   vi,
   type Mock,
 } from "vitest";
 import WebSocket from "ws";
-import { users, wss } from "../index";
+import { clients as serverClients, rooms as serverRooms, wss } from "../index";
+import { createWsServer } from "../server";
 
-// Prisma is mocked because these tests are about the WebSocket protocol, not
-// about a database. The import above still gets the real TypeScript types; at
-// runtime Vitest replaces the module with these two spies.
 vi.mock("@repo/database/client", () => ({
   __esModule: true,
   default: {
+    user: { findUnique: vi.fn() },
     room: { findUnique: vi.fn() },
+    roomMember: { upsert: vi.fn() },
+    shape: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+    },
     chat: { create: vi.fn() },
   },
 }));
 
 const JWT_SECRET = "test-secret";
 const TEST_ROOM_ID = 7;
+const SHAPE_UUID_1 = "11111111-1111-4111-8111-111111111111";
+const SHAPE_UUID_2 = "22222222-2222-4222-8222-222222222222";
 
 type PrismaMock = {
+  user: { findUnique: Mock };
   room: { findUnique: Mock };
+  roomMember: { upsert: Mock };
+  shape: {
+    findMany: Mock;
+    findUnique: Mock;
+    create: Mock;
+    update: Mock;
+    updateMany: Mock;
+  };
   chat: { create: Mock };
 };
 
 const db = prisma as unknown as PrismaMock;
-const clients = new Set<WebSocket>();
+const testSockets = new Set<WebSocket>();
 
 interface Client {
   ws: WebSocket;
-  nextMessage: (timeoutMs?: number) => Promise<string>;
+  nextMessage: (timeoutMs?: number) => Promise<Record<string, unknown>>;
   drain: () => void;
 }
 
 let port: number;
 
-function tokenFor(userId: string, secret = JWT_SECRET) {
-  return generateToken({ userId }, secret);
+function tokenFor(
+  userId: string,
+  secret = JWT_SECRET,
+  expiresIn?: number,
+): string {
+  return generateToken(
+    { userId },
+    secret,
+    expiresIn !== undefined ? { expiresIn } : undefined,
+  );
 }
 
-function getPort() {
-  const address = wss.address();
+function getPort(server: typeof wss): number {
+  const address = server.address();
   if (address && typeof address !== "string") return address.port;
   throw new Error("WebSocket server is not listening");
 }
 
-// Collects incoming frames so a test can read them one at a time. WS delivery
-// is asynchronous, so `nextMessage` waits instead of assuming a message is
-// already there.
 function trackClient(ws: WebSocket): Client {
   const queue: string[] = [];
   const waiters: Array<{
@@ -79,11 +102,13 @@ function trackClient(ws: WebSocket): Client {
 
   return {
     ws,
-    nextMessage(timeoutMs = 2000) {
+    async nextMessage(timeoutMs = 2000) {
       const buffered = queue.shift();
-      if (buffered !== undefined) return Promise.resolve(buffered);
+      if (buffered !== undefined) {
+        return JSON.parse(buffered) as Record<string, unknown>;
+      }
 
-      return new Promise<string>((resolve, reject) => {
+      const raw = await new Promise<string>((resolve, reject) => {
         const waiter = {
           resolve,
           reject,
@@ -98,6 +123,7 @@ function trackClient(ws: WebSocket): Client {
         }, timeoutMs);
         waiters.push(waiter);
       });
+      return JSON.parse(raw) as Record<string, unknown>;
     },
     drain() {
       queue.length = 0;
@@ -105,380 +131,509 @@ function trackClient(ws: WebSocket): Client {
   };
 }
 
-async function connect(cookie?: string): Promise<Client> {
-  const ws = new WebSocket(
-    `ws://127.0.0.1:${port}`,
-    cookie ? { headers: { cookie } } : undefined,
-  );
-  // Rejected connections close while the handshake is finishing; swallowing
-  // the client-side error keeps Vitest from reporting an unhandled error event.
+async function connectRaw(
+  targetPort: number,
+  options?: { cookie?: string; origin?: string },
+): Promise<Client> {
+  const headers: Record<string, string> = {};
+  if (options?.cookie) headers.cookie = options.cookie;
+  if (options?.origin) headers.origin = options.origin;
+
+  const ws = new WebSocket(`ws://127.0.0.1:${targetPort}`, { headers });
   ws.on("error", () => {});
-  clients.add(ws);
+  testSockets.add(ws);
   const client = trackClient(ws);
   await once(ws, "open");
   return client;
 }
 
-async function connectAuthenticated(userId = "alice-id") {
-  const client = await connect(`token=${tokenFor(userId)}`);
-  client.drain(); // discard the server's startup "something" message
-  return client;
+async function connectAuthenticated(
+  userId = "alice-id",
+  targetPort = port,
+): Promise<Client> {
+  return connectRaw(targetPort, { cookie: `token=${tokenFor(userId)}` });
 }
 
-function send(client: Client, value: unknown) {
+function send(client: Client, value: unknown): void {
   client.ws.send(JSON.stringify(value));
 }
 
-async function readJson(client: Client) {
-  return JSON.parse(await client.nextMessage()) as Record<string, unknown>;
-}
-
-async function expectNoMessage(client: Client) {
+async function expectNoMessage(client: Client): Promise<void> {
   await expect(client.nextMessage(100)).rejects.toThrow(/Timed out/);
 }
 
-// join_room/leave_room have no acknowledgement. Sending malformed JSON from
-// the same socket and waiting for its error response gives us a barrier: the
-// server handles frames from one socket in order, so once the error arrives,
-// the join/leave before it has definitely been processed.
-async function waitUntilHandled(client: Client) {
-  client.drain();
-  client.ws.send("barrier");
-  expect(await client.nextMessage()).toBe(
-    JSON.stringify({ type: "error", message: "Invalid JSON" }),
-  );
+async function joinRoom(client: Client, roomId = "general") {
+  send(client, { type: "join_room", roomId });
+  const msg = await client.nextMessage();
+  expect(msg.type).toBe("joined");
+  return msg;
 }
 
+const sampleRect = {
+  type: "rect" as const,
+  x: 10,
+  y: 20,
+  w: 100,
+  h: 50,
+  stroke: "#6366f1",
+  strokeWidth: 3,
+};
+
 beforeAll(async () => {
-  // PORT=0 is set in test/setup-env.js; the OS picks a free port.
   if (!wss.address()) await once(wss, "listening");
-  port = getPort();
+  port = getPort(wss);
 });
 
 beforeEach(() => {
-  db.room.findUnique.mockReset().mockResolvedValue({ id: TEST_ROOM_ID });
-  db.chat.create.mockReset().mockResolvedValue({ id: 1 });
+  db.user.findUnique.mockReset().mockResolvedValue({ username: "Alice" });
+  db.room.findUnique.mockReset().mockResolvedValue({
+    id: TEST_ROOM_ID,
+    slug: "general",
+  });
+  db.roomMember.upsert.mockReset().mockResolvedValue({});
+  db.shape.findMany.mockReset().mockResolvedValue([]);
+  db.shape.findUnique.mockReset().mockResolvedValue(null);
+  db.shape.create.mockReset().mockImplementation(async ({ data }) => ({
+    id: data.id,
+    seq: 1,
+    type: data.type,
+    data: data.data,
+    authorId: data.authorId,
+    createdAt: new Date("2026-12-03T12:00:00.000Z"),
+  }));
+  db.shape.update.mockReset().mockImplementation(async ({ where, data }) => ({
+    id: where.id,
+    seq: 1,
+    type: data.type,
+    data: data.data,
+    authorId: "alice-id",
+    createdAt: new Date("2026-12-03T12:00:00.000Z"),
+  }));
+  db.shape.updateMany.mockReset().mockResolvedValue({ count: 1 });
+  db.chat.create.mockReset().mockResolvedValue({
+    id: 1,
+    createdAt: new Date("2026-12-03T12:00:00.000Z"),
+  });
 });
 
 afterEach(() => {
-  for (const ws of clients) ws.terminate();
-  clients.clear();
-  users.length = 0;
+  for (const ws of testSockets) ws.terminate();
+  testSockets.clear();
+  serverClients.clear();
+  serverRooms.clear();
   vi.restoreAllMocks();
 });
 
 afterAll(async () => {
-  for (const ws of clients) ws.terminate();
+  for (const ws of testSockets) ws.terminate();
   for (const socket of wss.clients) socket.terminate();
   await new Promise<void>((resolve, reject) => {
     wss.close((error) => (error ? reject(error) : resolve()));
   });
 });
 
-describe("authentication", () => {
-  test("accepts a client with a valid JWT", async () => {
-    const client = await connect(`token=${tokenFor("alice-id")}`);
-
-    expect(await client.nextMessage()).toBe("something");
+describe("handshake and Origin validation", () => {
+  it("accepts a valid token and sends no stray non-JSON message", async () => {
+    const client = await connectAuthenticated("alice-id");
     expect(client.ws.readyState).toBe(WebSocket.OPEN);
-  });
-
-  test("rejects a client without an authentication cookie", async () => {
-    const client = await connect();
-
-    await once(client.ws, "close");
-
-    expect(await client.nextMessage()).toBe(
-      "Unauthorized: connection closed!!",
-    );
-    expect(users).toHaveLength(0);
-  });
-
-  test("rejects a client with an invalid JWT", async () => {
-    // Signed with a different secret: parsing succeeds but verification fails.
-    const client = await connect(
-      `token=${tokenFor("intruder-id", "wrong-secret")}`,
-    );
-
-    await once(client.ws, "close");
-
     await expectNoMessage(client);
-    expect(users).toHaveLength(0);
+  });
+
+  it("closes with 4401 when no cookie is provided", async () => {
+    const client = await connectRaw(port);
+    const [code, reason] = (await once(client.ws, "close")) as [number, Buffer];
+    expect(code).toBe(4401);
+    expect(reason.toString()).toBe("unauthorized");
+    expect(serverClients.size).toBe(0);
+  });
+
+  it("closes with 4401 when the token has an invalid signature", async () => {
+    const client = await connectRaw(port, {
+      cookie: `token=${tokenFor("alice-id", "wrong-secret")}`,
+    });
+    const [code] = (await once(client.ws, "close")) as [number];
+    expect(code).toBe(4401);
+  });
+
+  it("closes with 4401 when the token is expired", async () => {
+    const client = await connectRaw(port, {
+      cookie: `token=${tokenFor("alice-id", JWT_SECRET, -10)}`,
+    });
+    const [code] = (await once(client.ws, "close")) as [number];
+    expect(code).toBe(4401);
+  });
+
+  it("rejects connections from a disallowed Origin with HTTP 403", async () => {
+    const custom = createWsServer({
+      port: 0,
+      allowedOrigins: ["http://localhost:3000"],
+      nodeEnv: "production",
+    });
+    if (!custom.wss.address()) await once(custom.wss, "listening");
+    const customPort = getPort(custom.wss);
+
+    try {
+      const ws = new WebSocket(`ws://127.0.0.1:${customPort}`, {
+        headers: {
+          origin: "https://evil.example.com",
+          cookie: `token=${tokenFor("alice-id")}`,
+        },
+      });
+      const [, response] = (await once(ws, "unexpected-response")) as [
+        unknown,
+        { statusCode?: number },
+      ];
+      expect(response.statusCode).toBe(403);
+    } finally {
+      await new Promise<void>((resolve) => custom.wss.close(() => resolve()));
+    }
   });
 });
 
-describe("connection management", () => {
-  test("adds an authenticated user to the active users collection", async () => {
-    await connectAuthenticated("alice-id");
-
-    expect(users).toHaveLength(1);
-    expect(users[0]).toMatchObject({ userId: "alice-id", rooms: [] });
-  });
-
-  // KNOWN BUG (expected failure): the connection handler never registers a
-  // "close" listener, so users[] is not cleaned up on disconnect.
-  test.fails(
-    "removes a disconnected user from the active users collection",
-    async () => {
-      const client = await connectAuthenticated("alice-id");
-      expect(users).toHaveLength(1);
-
-      client.ws.close();
-      await once(client.ws, "close");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      expect(users).toHaveLength(0);
-    },
-  );
-});
-
-describe("room management", () => {
-  test("a user can join a room", async () => {
+describe("join_room and leave_room", () => {
+  it("returns room_not_found for an unknown room", async () => {
+    db.room.findUnique.mockResolvedValue(null);
     const client = await connectAuthenticated();
 
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
-
-    expect(users[0]?.rooms).toEqual(["general"]);
-  });
-
-  test("a user can leave a room", async () => {
-    const client = await connectAuthenticated();
-
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
-    send(client, { type: "leave_room", roomId: "general" });
-    await waitUntilHandled(client);
-
-    expect(users[0]?.rooms).toEqual([]);
-  });
-
-  // KNOWN GAP (expected failure): there is no duplicate-subscription check;
-  // join_room pushes the slug every time it is received.
-  test.fails(
-    "joining the same room twice does not create duplicate subscriptions",
-    async () => {
-      const client = await connectAuthenticated();
-
-      send(client, { type: "join_room", roomId: "general" });
-      await waitUntilHandled(client);
-      send(client, { type: "join_room", roomId: "general" });
-      await waitUntilHandled(client);
-
-      expect(users[0]?.rooms).toEqual(["general"]);
-    },
-  );
-
-  test("leaving one room does not affect subscriptions to other rooms", async () => {
-    const client = await connectAuthenticated();
-
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
-    send(client, { type: "join_room", roomId: "random" });
-    await waitUntilHandled(client);
-    send(client, { type: "leave_room", roomId: "general" });
-    await waitUntilHandled(client);
-
-    expect(users[0]?.rooms).toEqual(["random"]);
-  });
-});
-
-describe("message broadcasting", () => {
-  test("broadcasts a chat to users subscribed to the room", async () => {
-    const alice = await connectAuthenticated("alice-id");
-    const bob = await connectAuthenticated("bob-id");
-
-    send(alice, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(alice);
-    send(bob, { type: "chat", roomId: "general", message: "hello" });
-
-    expect(await readJson(alice)).toEqual({
-      type: "chat",
-      message: "hello",
-      roomId: "general",
+    send(client, { type: "join_room", roomId: "missing-room" });
+    expect(await client.nextMessage()).toEqual({
+      type: "error",
+      code: "room_not_found",
+      message: "Room not found",
+      roomId: "missing-room",
     });
   });
 
-  test("does not send room messages to users who never joined", async () => {
-    const alice = await connectAuthenticated("alice-id");
-    const bob = await connectAuthenticated("bob-id");
+  it("returns a joined snapshot with shapes and members and dedupes duplicate joins", async () => {
+    const existingShapes = [
+      {
+        id: SHAPE_UUID_1,
+        seq: 1,
+        type: "RECT",
+        data: sampleRect,
+        authorId: "alice-id",
+        createdAt: new Date("2026-12-03T11:00:00.000Z"),
+      },
+    ];
+    db.shape.findMany.mockResolvedValue(existingShapes);
+    const client = await connectAuthenticated("alice-id");
 
-    send(alice, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(alice);
-    send(bob, { type: "chat", roomId: "general", message: "hello" });
-
-    expect(await readJson(alice)).toEqual({
-      type: "chat",
-      message: "hello",
+    const joined1 = await joinRoom(client, "general");
+    expect(joined1).toEqual({
+      type: "joined",
       roomId: "general",
+      shapes: [
+        {
+          id: SHAPE_UUID_1,
+          seq: 1,
+          type: "RECT",
+          data: sampleRect,
+          authorId: "alice-id",
+          createdAt: "2026-12-03T11:00:00.000Z",
+        },
+      ],
+      members: [{ userId: "alice-id", username: "Alice" }],
     });
-    await expectNoMessage(bob);
+
+    await joinRoom(client, "general");
+    expect(serverRooms.get("general")?.size).toBe(1);
   });
 
-  test("does not send room messages to users subscribed to another room", async () => {
+  it("enforces max 10 rooms per socket", async () => {
+    const client = await connectAuthenticated("alice-id");
+    for (let i = 0; i < 10; i++) {
+      await joinRoom(client, `room-${i}`);
+    }
+
+    send(client, { type: "join_room", roomId: "room-overflow" });
+    expect(await client.nextMessage()).toEqual({
+      type: "error",
+      code: "room_limit",
+      message: "Room limit reached",
+      roomId: "room-overflow",
+    });
+  });
+
+  it("requires membership before shape:add, shape:erase, or chat", async () => {
+    const client = await connectAuthenticated("alice-id");
+
+    send(client, {
+      type: "shape:add",
+      roomId: "general",
+      shape: { id: SHAPE_UUID_1, data: sampleRect },
+    });
+    expect(await client.nextMessage()).toMatchObject({
+      type: "error",
+      code: "not_in_room",
+    });
+
+    send(client, {
+      type: "shape:erase",
+      roomId: "general",
+      ids: [SHAPE_UUID_1],
+    });
+    expect(await client.nextMessage()).toMatchObject({
+      type: "error",
+      code: "not_in_room",
+    });
+
+    send(client, { type: "chat", roomId: "general", message: "hello" });
+    expect(await client.nextMessage()).toMatchObject({
+      type: "error",
+      code: "not_in_room",
+    });
+  });
+});
+
+describe("shape:add and shape:erase", () => {
+  it("rejects invalid shape payloads without touching Prisma", async () => {
+    const client = await connectAuthenticated("alice-id");
+    await joinRoom(client, "general");
+
+    // NaN serializes to null in JSON; oversized freehand and bad id also fail zod.
+    send(client, {
+      type: "shape:add",
+      roomId: "general",
+      shape: { id: "not-a-uuid", data: { ...sampleRect, x: Number.NaN } },
+    });
+    expect(await client.nextMessage()).toMatchObject({
+      type: "error",
+      code: "invalid_message",
+    });
+
+    const tooManyPoints = Array.from({ length: 5001 }, (_, i) => [i, i]);
+    send(client, {
+      type: "shape:add",
+      roomId: "general",
+      shape: {
+        id: SHAPE_UUID_1,
+        data: {
+          type: "freehand",
+          points: tooManyPoints,
+          stroke: "#6366f1",
+          strokeWidth: 3,
+        },
+      },
+    });
+    expect(await client.nextMessage()).toMatchObject({
+      type: "error",
+      code: "invalid_message",
+    });
+    expect(db.shape.create).not.toHaveBeenCalled();
+  });
+
+  it("persists a valid shape once and broadcasts only to subscribers of that room", async () => {
     const alice = await connectAuthenticated("alice-id");
     const bob = await connectAuthenticated("bob-id");
     const carol = await connectAuthenticated("carol-id");
 
-    send(alice, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(alice);
-    send(bob, { type: "join_room", roomId: "random" });
-    await waitUntilHandled(bob);
-    send(carol, { type: "chat", roomId: "general", message: "hello" });
+    await joinRoom(alice, "general");
+    await joinRoom(bob, "general");
+    expect(await alice.nextMessage()).toMatchObject({ type: "presence" });
+    await joinRoom(carol, "other-room");
 
-    expect(await readJson(alice)).toEqual({
-      type: "chat",
-      message: "hello",
+    send(alice, {
+      type: "shape:add",
       roomId: "general",
+      shape: { id: SHAPE_UUID_1, data: sampleRect },
     });
+
+    const aliceMsg = await alice.nextMessage();
+    const bobMsg = await bob.nextMessage();
+    expect(aliceMsg).toMatchObject({
+      type: "shape:added",
+      roomId: "general",
+      shape: { id: SHAPE_UUID_1, type: "RECT", data: sampleRect },
+    });
+    expect(bobMsg).toEqual(aliceMsg);
+    expect(db.shape.create).toHaveBeenCalledTimes(1);
+    await expectNoMessage(carol);
+  });
+
+  it("treats a duplicate shape:add id as idempotent", async () => {
+    const alice = await connectAuthenticated("alice-id");
+    const bob = await connectAuthenticated("bob-id");
+    await joinRoom(alice, "general");
+    await joinRoom(bob, "general");
+    await alice.nextMessage(); // presence
+
+    db.shape.findUnique.mockResolvedValueOnce({
+      id: SHAPE_UUID_1,
+      seq: 1,
+      roomId: TEST_ROOM_ID,
+      type: "RECT",
+      data: sampleRect,
+      authorId: "alice-id",
+      erasedAt: null,
+      createdAt: new Date("2026-12-03T12:00:00.000Z"),
+    });
+
+    send(alice, {
+      type: "shape:add",
+      roomId: "general",
+      shape: { id: SHAPE_UUID_1, data: sampleRect },
+    });
+
+    expect(await alice.nextMessage()).toMatchObject({
+      type: "shape:added",
+      shape: { id: SHAPE_UUID_1 },
+    });
+    expect(db.shape.create).not.toHaveBeenCalled();
     await expectNoMessage(bob);
+  });
+
+  it("erases only existing non-erased ids and excludes other rooms", async () => {
+    const alice = await connectAuthenticated("alice-id");
+    const bob = await connectAuthenticated("bob-id");
+    const carol = await connectAuthenticated("carol-id");
+
+    await joinRoom(alice, "general");
+    await joinRoom(bob, "general");
+    await alice.nextMessage(); // presence
+    await joinRoom(carol, "other-room");
+
+    db.shape.findMany.mockResolvedValueOnce([{ id: SHAPE_UUID_1 }]);
+
+    send(alice, {
+      type: "shape:erase",
+      roomId: "general",
+      ids: [SHAPE_UUID_1, SHAPE_UUID_2],
+    });
+
+    const expected = {
+      type: "shape:erased",
+      roomId: "general",
+      ids: [SHAPE_UUID_1],
+      byUserId: "alice-id",
+    };
+    expect(await alice.nextMessage()).toEqual(expected);
+    expect(await bob.nextMessage()).toEqual(expected);
+    expect(db.shape.updateMany).toHaveBeenCalledTimes(1);
     await expectNoMessage(carol);
   });
 });
 
-describe("message validation", () => {
-  test("reports invalid JSON", async () => {
-    const client = await connectAuthenticated();
+describe("text chat", () => {
+  it("persists and broadcasts text chat to room members", async () => {
+    const alice = await connectAuthenticated("alice-id");
+    const bob = await connectAuthenticated("bob-id");
+    await joinRoom(alice, "general");
+    await joinRoom(bob, "general");
+    await alice.nextMessage(); // presence
 
-    client.ws.send("{not json");
+    send(alice, { type: "chat", roomId: "general", message: "hello" });
 
-    expect(await readJson(client)).toEqual({
-      type: "error",
-      message: "Invalid JSON",
+    const expected = {
+      type: "chat",
+      roomId: "general",
+      message: "hello",
+      userId: "alice-id",
+      createdAt: "2026-12-03T12:00:00.000Z",
+    };
+    expect(await alice.nextMessage()).toEqual(expected);
+    expect(await bob.nextMessage()).toEqual(expected);
+    expect(db.chat.create).toHaveBeenCalledWith({
+      data: { message: "hello", userId: "alice-id", roomId: TEST_ROOM_ID },
     });
-    expect(db.room.findUnique).not.toHaveBeenCalled();
   });
 
-  test("ignores unknown message types without side effects", async () => {
-    const client = await connectAuthenticated();
+  it("reports persistence errors without crashing and remains usable", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const alice = await connectAuthenticated("alice-id");
+    await joinRoom(alice, "general");
 
-    send(client, { type: "unknown", roomId: "general", message: "hi" });
-
-    await expectNoMessage(client);
-    expect(db.room.findUnique).not.toHaveBeenCalled();
-    expect(db.chat.create).not.toHaveBeenCalled();
-  });
-
-  test("rejects a chat with a non-string room id", async () => {
-    const client = await connectAuthenticated();
-
-    send(client, { type: "chat", roomId: 7, message: "hi" });
-
-    expect(await readJson(client)).toEqual({
+    db.chat.create.mockRejectedValueOnce(new Error("database down"));
+    send(alice, { type: "chat", roomId: "general", message: "first" });
+    expect(await alice.nextMessage()).toMatchObject({
       type: "error",
-      message: "Invalid Room",
+      code: "internal",
     });
-    expect(db.room.findUnique).not.toHaveBeenCalled();
-    expect(db.chat.create).not.toHaveBeenCalled();
-  });
 
-  test("rejects a chat for a room that does not exist", async () => {
-    db.room.findUnique.mockResolvedValue(null);
-    const client = await connectAuthenticated();
-
-    send(client, { type: "chat", roomId: "missing", message: "hi" });
-
-    expect(await readJson(client)).toEqual({
-      type: "error",
-      message: "Invalid Room",
+    send(alice, { type: "chat", roomId: "general", message: "second" });
+    expect(await alice.nextMessage()).toMatchObject({
+      type: "chat",
+      message: "second",
     });
-    expect(db.room.findUnique).toHaveBeenCalledWith({
-      where: { slug: "missing" },
-    });
-    expect(db.chat.create).not.toHaveBeenCalled();
-  });
-
-  test("rejects a chat with a non-string message", async () => {
-    const client = await connectAuthenticated();
-
-    send(client, { type: "chat", roomId: "general", message: 42 });
-
-    expect(await readJson(client)).toEqual({
-      type: "error",
-      message: "Invalid message",
-    });
-    expect(db.room.findUnique).toHaveBeenCalledWith({
-      where: { slug: "general" },
-    });
-    expect(db.chat.create).not.toHaveBeenCalled();
   });
 });
 
-describe("database interactions", () => {
-  test("looks up the room by slug before broadcasting", async () => {
-    const client = await connectAuthenticated();
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
+describe("lifecycle, heartbeat, payload cap, and rate limiting", () => {
+  it("removes a disconnected client from clients and rooms and notifies remaining members", async () => {
+    const alice = await connectAuthenticated("alice-id");
+    const bob = await connectAuthenticated("bob-id");
+    await joinRoom(alice, "general");
+    await joinRoom(bob, "general");
+    await alice.nextMessage(); // bob joined
 
-    send(client, { type: "chat", roomId: "general", message: "hi" });
+    expect(serverClients.size).toBe(2);
+    expect(serverRooms.get("general")?.size).toBe(2);
 
-    expect(await readJson(client)).toEqual({
-      type: "chat",
-      message: "hi",
+    bob.ws.close();
+    await once(bob.ws, "close");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(serverClients.size).toBe(1);
+    expect(serverRooms.get("general")?.size).toBe(1);
+    expect(await alice.nextMessage()).toEqual({
+      type: "presence",
       roomId: "general",
-    });
-    expect(db.room.findUnique).toHaveBeenCalledWith({
-      where: { slug: "general" },
+      members: [{ userId: "alice-id", username: "Alice" }],
     });
   });
 
-  test("persists the chat with the authenticated user and resolved room id", async () => {
-    const client = await connectAuthenticated("bob-id");
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
-
-    send(client, { type: "chat", roomId: "general", message: "persist me" });
-
-    expect(await readJson(client)).toEqual({
-      type: "chat",
-      message: "persist me",
-      roomId: "general",
+  it("terminates a client that misses heartbeat pongs", async () => {
+    vi.useFakeTimers();
+    const custom = createWsServer({
+      port: 0,
+      heartbeatIntervalMs: 1000,
     });
-    expect(db.chat.create).toHaveBeenCalledWith({
-      data: { message: "persist me", userId: "bob-id", roomId: TEST_ROOM_ID },
-    });
+
+    try {
+      if (!custom.wss.address()) await once(custom.wss, "listening");
+      const customPort = getPort(custom.wss);
+
+      // Stub server-side ping so no ping frame reaches the client and no pong returns.
+      const pingSpy = vi
+        .spyOn(WebSocket.prototype, "ping")
+        .mockImplementation(() => {});
+
+      const client = await connectAuthenticated("alice-id", customPort);
+      expect(custom.clients.size).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(pingSpy).toHaveBeenCalledTimes(1);
+
+      const closePromise = once(client.ws, "close");
+      await vi.advanceTimersByTimeAsync(1000);
+      await closePromise;
+      expect(custom.clients.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      await new Promise<void>((resolve) => custom.wss.close(() => resolve()));
+    }
   });
 
-  test("reports a room lookup error and remains usable", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const client = await connectAuthenticated();
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
+  it("closes connections that exceed maxPayload (64 KiB)", async () => {
+    const client = await connectAuthenticated("alice-id");
+    const closePromise = once(client.ws, "close");
+    client.ws.send("x".repeat(65 * 1024));
+    const [code] = (await closePromise) as [number];
+    expect(code).toBe(1009);
+  });
 
-    db.room.findUnique.mockRejectedValueOnce(new Error("database down"));
-    send(client, { type: "chat", roomId: "general", message: "first" });
-    expect(await readJson(client)).toEqual({
+  it("sends rate_limited when a socket exceeds the per-connection token bucket", async () => {
+    const client = await connectAuthenticated("alice-id");
+    const state = Array.from(serverClients.values())[0];
+    expect(state).toBeDefined();
+    if (state) {
+      state.bucket.tokens = 0;
+      state.bucket.lastRefill = Date.now();
+    }
+
+    send(client, { type: "join_room", roomId: "general" });
+    expect(await client.nextMessage()).toMatchObject({
       type: "error",
-      message: "Internal server error",
-    });
-    expect(db.chat.create).not.toHaveBeenCalled();
-
-    send(client, { type: "chat", roomId: "general", message: "second" });
-    expect(await readJson(client)).toEqual({
-      type: "chat",
-      message: "second",
-      roomId: "general",
-    });
-  });
-
-  test("reports a persistence error and remains usable", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const client = await connectAuthenticated();
-    send(client, { type: "join_room", roomId: "general" });
-    await waitUntilHandled(client);
-
-    db.chat.create.mockRejectedValueOnce(new Error("database down"));
-    send(client, { type: "chat", roomId: "general", message: "first" });
-    expect(await readJson(client)).toEqual({
-      type: "error",
-      message: "Internal server error",
-    });
-
-    send(client, { type: "chat", roomId: "general", message: "second" });
-    expect(await readJson(client)).toEqual({
-      type: "chat",
-      message: "second",
-      roomId: "general",
+      code: "rate_limited",
     });
   });
 });

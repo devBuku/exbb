@@ -7859,6 +7859,7 @@ __metadata:
     "@repo/auth": "workspace:*"
     "@repo/database": "workspace:*"
     "@repo/typescript-config": "workspace:*"
+    "@repo/validation": "workspace:*"
     "@types/node": "npm:^26.6.11"
     "@types/ws": "npm:^8.18.2"
     cookie: "npm:^2.0.2"
