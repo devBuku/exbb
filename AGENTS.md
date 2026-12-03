@@ -15,16 +15,17 @@ Yarn 4.19.0 workspaces (`nodeLinker: node-modules`), Node >= 24. Use root script
 
 ## Verification
 
-- No test framework, CI workflow, or git hooks; don't invent test commands.
-- `yarn lint` runs only `web` and `@repo/ui` (`eslint --max-warnings 0`; `eslint-plugin-only-warn` makes warnings fail). `http-server`/`ws-server` have no lint script.
-- `yarn check-types` covers `web`, `http-server`, `ws-server`, and `@repo/database`. `web` runs `next typegen && tsc --noEmit`; servers/database run `tsc --noEmit`.
-- `yarn build` builds the three apps; Turbo also runs `@repo/database#db:generate` before build/check-types. Generated Prisma client at `packages/database/src/generated/prisma` is gitignored.
+- `yarn test` runs Vitest in `http-server` and `ws-server`; there is no CI workflow or git hook, and don't invent other test commands.
+- `yarn lint` runs `exbb-frontend`, `web`, and `@repo/ui` (`eslint --max-warnings 0`; `eslint-plugin-only-warn` makes warnings fail). `http-server`/`ws-server` have no lint script.
+- `yarn check-types` covers `exbb-frontend`, `web`, `http-server`, `ws-server`, and `@repo/database`. The Next apps run `next typegen && tsc --noEmit`; servers/database run `tsc --noEmit`.
+- `yarn build` builds the four apps; Turbo also runs `@repo/database#db:generate` before build/check-types. Generated Prisma client at `packages/database/src/generated/prisma` is gitignored.
 - `yarn format` writes Prettier defaults over `**/*.{ts,tsx,md}` only (no Prettier config).
 - Direct workspace commands can miss binaries declared only at root (`tsx`, `turbo`, `tsc` in some packages). Prefer root scripts or add the binary to that workspace.
 
 ## Layout / boundaries
 
-- `apps/web` — Next.js 16 App Router, `next dev --port 3000`; imports shared UI as `@repo/ui/*`.
+- `apps/exbb-frontend` — main Next.js 16 App Router app, `next dev --port 3000`; imports shared UI as `@repo/ui/*`.
+- `apps/web` — dummy/experimental Next.js app for testing, `next dev --port 3003`; not the production frontend.
 - `apps/http-server` — Express 5 API, entry `src/index.ts`, default `PORT=3001`. Routes: `/health`; `/api/auth/signup|signin|logout`; `/api/room/create` (auth-guarded dummy response). Auth uses Prisma + JWT cookie `token`; passwords are currently stored/compared as plaintext; logout returns success but does not clear the cookie.
 - `apps/ws-server` — `ws` server, entry `src/index.ts`, default `PORT=3002`. Requires `JWT_SECRET`; verifies `token` cookie before accepting messages, then echoes; no room/chat persistence yet.
 - Internal packages export raw source, not built dist: `@repo/auth` (`./*` -> `src/*.ts`, e.g. `@repo/auth/jwt`), `@repo/validation` (`./*`), `@repo/ui` (`./*` -> `src/*.tsx`), `@repo/database` (`./client` -> `src/index.ts`). `@repo/eslint-config` and `@repo/typescript-config` are config-only.
