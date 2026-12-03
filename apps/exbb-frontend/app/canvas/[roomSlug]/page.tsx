@@ -1,3 +1,4 @@
+import { ProtectedGuard } from "@/components/SessionProvider";
 import RoomCanvas from "@/components/RoomCanvas";
 
 // The room slug is only known at request time, so this page loads on request.
@@ -10,5 +11,9 @@ export default async function CanvasPage({
 }) {
   const { roomSlug } = await params;
 
-  return <RoomCanvas roomSlug={roomSlug} />;
+  return (
+    <ProtectedGuard>
+      <RoomCanvas roomSlug={roomSlug} />
+    </ProtectedGuard>
+  );
 }

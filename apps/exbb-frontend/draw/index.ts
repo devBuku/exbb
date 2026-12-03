@@ -1,5 +1,4 @@
-import { HTTP_BACKEND_URL } from "@/app/config";
-import axios from "axios";
+import { apiFetch } from "@/lib/api";
 
 type Shape =
   | {
@@ -117,13 +116,10 @@ function clearCanvas(
 
 async function getExistingShapesFromServer(roomSlug: string) {
   try {
-    const response = await axios.get(
-      `${HTTP_BACKEND_URL}/api/chat/${roomSlug}`,
-      {
-        withCredentials: true,
-      },
+    const data = await apiFetch<{ chats?: { message: string }[] }>(
+      `/api/chat/${roomSlug}`,
     );
-    const messages = response.data.chats ?? [];
+    const messages = data.chats ?? [];
     const shapes: Shape[] = [];
 
     messages.forEach((x: { message: string }) => {

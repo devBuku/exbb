@@ -1,48 +1,81 @@
 "use client";
 
+import { Button } from "@repo/ui/button";
 import Field from "@repo/ui/input";
 import Logo from "@repo/ui/logo";
+import { signInSchema, signUpSchema } from "@repo/validation/auth";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-
-import { HTTP_BACKEND_URL } from "@/app/config";
+import { apiFetch, ApiClientError } from "@/lib/api";
+import { sanitizeNextPath } from "@/lib/auth-redirect";
 import { BrandPanel } from "./BrandPanel";
+import { useSession, type SessionUser } from "./SessionProvider";
 
-const buttonClass =
-  "w-full rounded-lg bg-zinc-900 px-4 py-3 text-sm font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200";
+type FieldErrors = {
+  email?: string;
+  username?: string;
+  password?: string;
+};
 
 export function AuthPage({ isSignin }: { isSignin: boolean }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { setUser } = useSession();
+
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [serverError, setServerError] = useState("");
+  const [pending, setPending] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
+    setFieldErrors({});
+    setServerError("");
 
-    const body = isSignin ? { email, password } : { email, username, password };
+    const raw = isSignin ? { email, password } : { email, username, password };
+    const parsed = isSignin
+      ? signInSchema.safeParse(raw)
+      : signUpSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      const nextErrors: FieldErrors = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (
+          (key === "email" || key === "username" || key === "password") &&
+          !nextErrors[key]
+        ) {
+          nextErrors[key] = issue.message;
+        }
+      }
+      setFieldErrors(nextErrors);
+      return;
+    }
+
     const path = isSignin ? "signin" : "signup";
+    setPending(true);
 
     try {
-      const response = await fetch(`${HTTP_BACKEND_URL}/api/auth/${path}`, {
+      const data = await apiFetch<{ user: SessionUser }>(`/api/auth/${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(body),
+        body: parsed.data,
+        redirectOn401: false,
       });
 
-      if (!response.ok) {
-        const data = await response.json();
-        setError(data.message ?? "Something went wrong");
-        return;
+      setUser(data.user);
+      const nextPath = sanitizeNextPath(searchParams.get("next"));
+      router.replace(nextPath);
+    } catch (error) {
+      if (error instanceof ApiClientError) {
+        setServerError(error.message);
+      } else {
+        setServerError("Could not reach the server");
       }
-
-      router.push("/");
-    } catch {
-      setError("Could not reach the server");
+    } finally {
+      setPending(false);
     }
   }
 
@@ -52,7 +85,7 @@ export function AuthPage({ isSignin }: { isSignin: boolean }) {
     : "Start with a blank canvas and see where it goes.";
 
   return (
-    <main className="grid min-h-screen bg-white text-zinc-900 lg:grid-cols-2 dark:bg-zinc-950 dark:text-zinc-100">
+    <main className="grid min-h-screen bg-[#faf9f7] text-zinc-900 lg:grid-cols-2 dark:bg-[#0b0b0d] dark:text-zinc-100">
       <section className="flex flex-col px-6 py-8 sm:px-12">
         <Link href="/" className="w-fit">
           <Logo />
@@ -63,13 +96,14 @@ export function AuthPage({ isSignin }: { isSignin: boolean }) {
             <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
             <p className="mt-2 text-zinc-500 dark:text-zinc-400">{subtitle}</p>
 
-            <form className="mt-8 space-y-5" onSubmit={handleSubmit}>
+            <form className="mt-8 space-y-5" onSubmit={handleSubmit} noValidate>
               <Field
                 label="Email"
                 type="email"
                 placeholder="you@example.com"
                 autoComplete="email"
                 value={email}
+                error={fieldErrors.email}
                 onChange={(event) => setEmail(event.target.value)}
               />
               {!isSignin && (
@@ -79,6 +113,7 @@ export function AuthPage({ isSignin }: { isSignin: boolean }) {
                   placeholder="Your name"
                   autoComplete="username"
                   value={username}
+                  error={fieldErrors.username}
                   onChange={(event) => setUsername(event.target.value)}
                 />
               )}
@@ -88,6 +123,7 @@ export function AuthPage({ isSignin }: { isSignin: boolean }) {
                 placeholder="••••••••"
                 autoComplete={isSignin ? "current-password" : "new-password"}
                 value={password}
+                error={fieldErrors.password}
                 onChange={(event) => setPassword(event.target.value)}
               />
               {!isSignin && (
@@ -97,13 +133,22 @@ export function AuthPage({ isSignin }: { isSignin: boolean }) {
                 </p>
               )}
 
-              <button type="submit" className={buttonClass}>
-                {isSignin ? "Sign in" : "Sign up"}
-              </button>
+              <Button type="submit" disabled={pending} className="w-full">
+                {pending
+                  ? isSignin
+                    ? "Signing in..."
+                    : "Creating account..."
+                  : isSignin
+                    ? "Sign in"
+                    : "Sign up"}
+              </Button>
 
-              {error && (
-                <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                  {error}
+              {serverError && (
+                <p
+                  role="alert"
+                  className="text-sm text-red-600 dark:text-red-400"
+                >
+                  {serverError}
                 </p>
               )}
             </form>

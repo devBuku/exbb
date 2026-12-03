@@ -13,12 +13,12 @@ export function BrandPanel() {
           Ideas look better when they&apos;re drawn.
         </p>
         <p className="mt-4 max-w-sm text-indigo-100">
-          Sketch, share, and think together on an infinite canvas.
+          Sketch, share a room link, and collaborate in real time.
         </p>
       </div>
 
       <p className="relative text-xs text-indigo-200">
-        No sign-up. No setup. Just a canvas.
+        Shared rooms. Persistent boards. Built for teams.
       </p>
     </aside>
   );
