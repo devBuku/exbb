@@ -12,3 +12,4 @@ export const PORT = getEnv("PORT", "3001");
 export const NODE_ENV = getEnv("NODE_ENV", "development");
 export const JWT_SECRET = getEnv("JWT_SECRET");
 export const DATABASE_URL = getEnv("DATABASE_URL");
+export const FRONTEND_URL = getEnv("FRONTEND_URL", "http://localhost:3000");

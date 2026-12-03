@@ -11,29 +11,36 @@ This block is written and re-added by `turbo` before repository-scoped commands 
 
 # exbb
 
-Yarn 4.19.0 workspaces (`nodeLinker: node-modules`), Node >= 24. Use root scripts, not ad-hoc workspace commands: `yarn dev`, `yarn build`, `yarn lint`, `yarn check-types`, `yarn format`, `yarn db:generate|migrate|deploy`, `yarn docker:up|down|stop|logs`.
+Yarn 4.19.0 workspaces (`nodeLinker: node-modules`), Node >= 24. Use root scripts: `yarn dev|build|lint|check-types|test|format`, `yarn db:generate|migrate|deploy`, `yarn docker:up|down|stop|logs`. Add `--filter=<workspace>` to target one workspace.
 
 ## Verification
 
-- `yarn test` runs Vitest in `http-server` and `ws-server`; there is no CI workflow or git hook, and don't invent other test commands.
-- `yarn lint` runs `exbb-frontend`, `web`, and `@repo/ui` (`eslint --max-warnings 0`; `eslint-plugin-only-warn` makes warnings fail). `http-server`/`ws-server` have no lint script.
-- `yarn check-types` covers `exbb-frontend`, `web`, `http-server`, `ws-server`, and `@repo/database`. The Next apps run `next typegen && tsc --noEmit`; servers/database run `tsc --noEmit`.
-- `yarn build` builds the four apps; Turbo also runs `@repo/database#db:generate` before build/check-types. Generated Prisma client at `packages/database/src/generated/prisma` is gitignored.
-- `yarn format` writes Prettier defaults over `**/*.{ts,tsx,md}` only (no Prettier config).
-- Direct workspace commands can miss binaries declared only at root (`tsx`, `turbo`, `tsc` in some packages). Prefer root scripts or add the binary to that workspace.
+- `yarn test` runs Vitest in `http-server` and `ws-server` only. Both mock `@repo/database/client`, so no Postgres/Docker is needed; `vitest.config.mts` supplies test env. Single file: `yarn workspace http-server vitest run src/__tests__/index.test.ts`.
+- `yarn lint` covers `exbb-frontend`, `web`, `@repo/ui` (`--max-warnings 0`; `eslint-plugin-only-warn` makes warnings fail). The servers have no lint script.
+- `yarn check-types` covers all four apps plus `@repo/ui` and `@repo/database`; Next apps run `next typegen && tsc --noEmit`. `yarn build` builds the four apps.
+- Turbo runs `@repo/database#db:generate` before `build`/`check-types`; the generated client at `packages/database/src/generated/prisma` is gitignored. `db:generate` needs no DB.
+- `yarn format` writes Prettier defaults over `**/*.{ts,tsx,md}` only. There is no Prettier config, CI workflow, or git hook.
+- Direct workspace commands can miss root-only binaries (`turbo`, `tsx`, `tsc`); prefer root scripts unless the tool is a dependency of that workspace (e.g. `vitest`).
 
 ## Layout / boundaries
 
-- `apps/exbb-frontend` — main Next.js 16 App Router app, `next dev --port 3000`; imports shared UI as `@repo/ui/*`.
-- `apps/web` — dummy/experimental Next.js app for testing, `next dev --port 3003`; not the production frontend.
-- `apps/http-server` — Express 5 API, entry `src/index.ts`, default `PORT=3001`. Routes: `/health`; `/api/auth/signup|signin|logout`; `/api/room/create` (auth-guarded dummy response). Auth uses Prisma + JWT cookie `token`; passwords are currently stored/compared as plaintext; logout returns success but does not clear the cookie.
-- `apps/ws-server` — `ws` server, entry `src/index.ts`, default `PORT=3002`. Requires `JWT_SECRET`; verifies `token` cookie before accepting messages, then echoes; no room/chat persistence yet.
-- Internal packages export raw source, not built dist: `@repo/auth` (`./*` -> `src/*.ts`, e.g. `@repo/auth/jwt`), `@repo/validation` (`./*`), `@repo/ui` (`./*` -> `src/*.tsx`), `@repo/database` (`./client` -> `src/index.ts`). `@repo/eslint-config` and `@repo/typescript-config` are config-only.
-- For versionless internal deps, prefer `workspace:*`; plain `*` has caused registry resolution/404 during install.
+- `apps/exbb-frontend` — the production Next.js 16 App Router app, port 3000. `apps/web` is a dummy/experimental Next app on 3003; don't add real features there.
+- `apps/http-server` — Express 5 API, port 3001 (`src/index.ts`). Routes: `/health`; `/api/auth/signup|signin|logout` (logout is GET, auth-guarded, does not clear the cookie); `/api/room/create` and `/api/room/:slug` (auth-guarded, real Prisma writes, 409 on duplicate slug); `/api/chat/:roomSlug` (auth-guarded, returns `{ chats }`, newest 50 desc). Auth is a JWT `token` cookie; passwords are still plaintext.
+- `apps/ws-server` — `ws` server, port 3002 (`src/index.ts`). Verifies the `token` cookie at handshake, then handles `{type:"join_room"|"leave_room", roomId: slug}` and `{type:"chat", roomId: slug, message: string}`. Chat validates the room, persists a `Chat` row, and broadcasts `{type:"chat", roomId, message}` to subscribers; errors are `{type:"error", message}`. Missing: membership auth, join dedupe, message limits, disconnect cleanup.
+- Canvas state has no table of its own: each shape is a `Chat` row whose `message` is a JSON string. The frontend keeps only `type: "rect"`; `roomId` in WS messages is the room **slug**, not the numeric id.
+- Internal packages ship raw source, not dist: `@repo/auth` (`./*` -> `src/*.ts`, e.g. `@repo/auth/jwt`), `@repo/validation`, `@repo/ui` (`./*` -> `src/*.tsx`), `@repo/database` (`./client` -> `src/index.ts`). `@repo/eslint-config`/`@repo/typescript-config` are config-only.
+- Use `workspace:*` for internal deps; plain `*` has caused registry 404s during install.
+
+## Frontend / auth wiring
+
+- `exbb-frontend` uses Next 16 Cache Components (`cacheComponents`, `partialPrefetching` in `next.config.ts`). The dynamic canvas route uses `export const instant = false`; keep that for request-time routes. `apps/exbb-frontend/AGENTS.md` holds the auto-managed Next guidance.
+- Backend URLs are hardcoded in `apps/exbb-frontend/app/config.ts` (`http://localhost:3001`, `ws://localhost:3002`). Changing host/port also requires updating the HTTP `FRONTEND_URL` CORS allow-list.
+- Auth is cookie-based: HTTP calls need `credentials: "include"` (axios: `withCredentials: true`), and the WS handshake reads the same `token` cookie. `apps/http-server` configures `cors` from `FRONTEND_URL` (comma-separated, default `http://localhost:3000`) with `credentials: true`.
+- Canvas flow: `/canvas/[roomSlug]` -> `RoomCanvas` (client, opens WS, sends `join_room`) -> `Canvas` -> `draw/index.ts` (loads history from the chat API, listens for WS chat, sends a rect on mouseup).
 
 ## Database / env
 
 - `yarn docker:up` starts Postgres `pgvector/pgvector:pg18` as `exbb`, bound to `127.0.0.1:5432`, db/user/password `exbb`/`postgres`/`postgres`, volume `exbb_pgdata`.
-- Env templates: `apps/http-server/.env.example` (`NODE_ENV`, `PORT`, `JWT_SECRET`, `DATABASE_URL`), `apps/ws-server/.env.example` (`NODE_ENV`, `PORT`, `JWT_SECRET`), `packages/database/.env.example` (`DATABASE_URL`). `.env*` are gitignored; apps/packages load `.env` via `dotenv/config`.
-- Prisma 7: config `packages/database/prisma7.config.ts`, schema/migrations under `packages/database/prisma`. `schema.prisma` has no datasource URL; CLI uses `DATABASE_URL` from config when set. Runtime `@repo/database/client` requires `DATABASE_URL`. `db:generate` works without DB URL; `db:migrate`/`db:deploy` need it.
-- Root `README.md` is a stale create-turbo template (mentions nonexistent `docs` app). Trust manifests and source.
+- Env templates: `apps/http-server/.env.example` (`NODE_ENV`, `PORT`, `JWT_SECRET`, `DATABASE_URL`, `FRONTEND_URL`), `apps/ws-server/.env.example` (`NODE_ENV`, `PORT`, `JWT_SECRET`), `packages/database/.env.example` (`DATABASE_URL`). `apps/ws-server` also needs `DATABASE_URL` at runtime (Prisma), but its example omits it. `.env*` are gitignored; apps/packages load `.env` via `dotenv/config`.
+- Prisma 7: config `packages/database/prisma7.config.ts`, schema/migrations under `packages/database/prisma`. `schema.prisma` has no datasource URL; the CLI uses `DATABASE_URL` when set. Runtime `@repo/database/client` requires `DATABASE_URL`.
+- Root `README.md` is stale (it puts `apps/web` on 3000 and omits `exbb-frontend`); trust manifests and source.

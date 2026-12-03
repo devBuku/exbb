@@ -117,9 +117,12 @@ function clearCanvas(
 
 async function getExistingShapesFromServer(roomSlug: string) {
   try {
-    const response = await axios.get(`${HTTP_BACKEND_URL}/api/chat/${roomSlug}`, {
-      withCredentials: true,
-    });
+    const response = await axios.get(
+      `${HTTP_BACKEND_URL}/api/chat/${roomSlug}`,
+      {
+        withCredentials: true,
+      },
+    );
     const messages = response.data.chats ?? [];
     const shapes: Shape[] = [];
 
