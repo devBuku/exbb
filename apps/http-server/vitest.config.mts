@@ -10,6 +10,7 @@ export default defineConfig({
       PORT: "0",
       JWT_SECRET: "test-secret",
       DATABASE_URL: "postgresql://test:test@127.0.0.1:5432/test",
+      BCRYPT_COST: "4",
     },
     testTimeout: 5000,
     hookTimeout: 5000,

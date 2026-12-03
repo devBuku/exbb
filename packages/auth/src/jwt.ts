@@ -1,12 +1,12 @@
-import jwt from "jsonwebtoken";
+import jwt, { type SignOptions } from "jsonwebtoken";
 import type { JWTPayload } from "./types";
 
 const generateToken = function (
   payload: JWTPayload,
   secret: string,
-  options?: object,
+  options?: SignOptions,
 ): string {
-  return jwt.sign(payload, secret, options);
+  return jwt.sign(payload, secret, { expiresIn: "7d", ...options });
 };
 
 const isJWTPayload = function (value: unknown): value is JWTPayload {
