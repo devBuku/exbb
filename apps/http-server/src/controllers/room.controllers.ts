@@ -1,4 +1,4 @@
-import { Response } from "express";
+import { Response, Request } from "express";
 import { createRoomSchema } from "@repo/validation/room";
 import { ApiError } from "../utils/api-error";
 import { HTTP_STATUS } from "../constants/http";
@@ -55,4 +55,14 @@ const createRoom = async function (req: AuthRequest, res: Response) {
   ApiResponse.created(res, responseMessage.SUCCESS);
 };
 
-export { createRoom };
+const getId = async function (req: Request, res: Response) {
+  const { slug } = req.params;
+  const roomId = await prisma.room.findFirst({
+    where: {
+      slug: slug as string,
+    },
+  });
+  ApiResponse.ok(res, roomId, responseMessage.SUCCESS);
+};
+
+export { createRoom, getId };

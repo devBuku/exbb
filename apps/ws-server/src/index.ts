@@ -5,7 +5,8 @@ PLAN:
 3. then when multiple users joined a specifc room and a user sends a message to a specific room we iterate through the users array and see who all users are subscribed to that specific room and we broadcast those messages to them only
 4. when a user leaves or disconnects from the server we just remove them from the users array
 5. {type: "join_room, roomId: slug}
-  */
+*/
+
 import "dotenv/config";
 import WebSocket from "ws";
 import { WebSocketServer } from "ws";
