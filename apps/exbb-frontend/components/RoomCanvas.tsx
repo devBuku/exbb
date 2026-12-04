@@ -17,6 +17,7 @@ export default function RoomCanvas({ roomSlug }: { roomSlug: string }) {
   const { status, send, subscribe } = useRoomSocket(roomSlug);
   const [members, setMembers] = useState<RoomMemberInfo[]>([]);
   const [tool, setTool] = useState<Tool>("rect");
+  const [roomError, setRoomError] = useState<string | null>(null);
   const stroke = "#6366f1";
 
   useEffect(() => {
@@ -32,6 +33,9 @@ export default function RoomCanvas({ roomSlug }: { roomSlug: string }) {
       subscribe((message) => {
         if (message.type === "joined" || message.type === "presence") {
           setMembers(message.members);
+        }
+        if (message.type === "error" && message.code === "room_not_found") {
+          setRoomError("This room does not exist or has been deleted.");
         }
       }),
     [subscribe],
@@ -74,6 +78,22 @@ export default function RoomCanvas({ roomSlug }: { roomSlug: string }) {
           stroke={stroke}
         />
         <Toolbar tool={tool} onChange={setTool} />
+        {roomError && (
+          <div className="absolute inset-0 grid place-items-center bg-[#faf9f7]/80 p-6 backdrop-blur-sm dark:bg-[#0b0b0d]/80">
+            <div className="max-w-sm rounded-2xl border border-black/10 bg-white p-6 text-center shadow-lg dark:border-white/10 dark:bg-zinc-900">
+              <h1 className="font-semibold">Room not found</h1>
+              <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+                {roomError}
+              </p>
+              <Link
+                href="/dashboard"
+                className="mt-4 inline-flex rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
+              >
+                Back to dashboard
+              </Link>
+            </div>
+          </div>
+        )}
         {offline && (
           <div className="pointer-events-none absolute inset-x-0 top-4 flex justify-center">
             <span className="rounded-full bg-white px-3 py-1 text-xs text-zinc-600 shadow dark:bg-zinc-900 dark:text-zinc-300">
