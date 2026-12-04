@@ -1,54 +1,12 @@
 "use client";
 
-import type { ClientMessage, ServerMessage } from "@repo/validation/ws";
-import { useEffect, useRef } from "react";
-import {
-  createCanvasEngine,
-  type CanvasEngine,
-  type Tool,
-} from "@/draw/engine";
-
-interface CanvasProps {
-  roomSlug: string;
-  send: (message: ClientMessage) => void;
-  subscribe: (handler: (message: ServerMessage) => void) => () => void;
-  tool: Tool;
-  stroke: string;
-}
+import type { RefObject } from "react";
 
 export default function Canvas({
-  roomSlug,
-  send,
-  subscribe,
-  tool,
-  stroke,
-}: CanvasProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const engineRef = useRef<CanvasEngine | null>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const engine = createCanvasEngine({ container, roomSlug, send });
-    engineRef.current = engine;
-    const unsubscribe = subscribe((message) => engine.applyMessage(message));
-
-    return () => {
-      unsubscribe();
-      engine.destroy();
-      engineRef.current = null;
-    };
-  }, [roomSlug, send, subscribe]);
-
-  useEffect(() => {
-    engineRef.current?.setTool(tool);
-  }, [tool]);
-
-  useEffect(() => {
-    engineRef.current?.setStroke(stroke);
-  }, [stroke]);
-
+  containerRef,
+}: {
+  containerRef: RefObject<HTMLDivElement | null>;
+}) {
   return (
     <div
       ref={containerRef}

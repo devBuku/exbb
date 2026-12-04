@@ -83,26 +83,27 @@ export function useRoomSocket(roomSlug: string) {
       if (disposed) return;
       setStatus(attempt === 0 ? "connecting" : "reconnecting");
 
-      socket = new WebSocket(WS_URL);
-      socketRef.current = socket;
+      const target = new WebSocket(WS_URL);
+      socket = target;
+      socketRef.current = target;
 
-      socket.onopen = () => {
-        if (disposed || !socket) return;
+      target.addEventListener("open", () => {
+        if (disposed) return;
         attempt = 0;
         setStatus("open");
-        sendNow(socket, { type: "join_room", roomId: roomSlug });
-        for (const queued of queueRef.current) sendNow(socket, queued);
+        sendNow(target, { type: "join_room", roomId: roomSlug });
+        for (const queued of queueRef.current) sendNow(target, queued);
         queueRef.current = [];
-      };
+      });
 
-      socket.onmessage = (event) => {
+      target.addEventListener("message", (event) => {
         if (disposed) return;
         const message = parseMessage(event.data);
         if (!message) return;
         for (const handler of handlersRef.current) handler(message);
-      };
+      });
 
-      socket.onclose = (event) => {
+      target.addEventListener("close", (event) => {
         if (disposed) return;
         socketRef.current = null;
         if (event.code === 4401) {
@@ -110,7 +111,7 @@ export function useRoomSocket(roomSlug: string) {
           return;
         }
         scheduleReconnect();
-      };
+      });
     }
 
     connect();

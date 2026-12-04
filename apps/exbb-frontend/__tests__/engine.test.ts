@@ -76,6 +76,7 @@ function setup() {
     roomSlug: "general",
     send,
   });
+  engine.setTool("rect");
   return { container, engine, send };
 }
 
@@ -137,6 +138,51 @@ describe("createCanvasEngine", () => {
           strokeWidth: 3,
         },
       },
+    });
+
+    engine.destroy();
+  });
+
+  it("erases shapes under the pointer and can undo the erase", () => {
+    const { container, engine, send } = setup();
+    engine.applyMessage({
+      type: "joined",
+      roomId: "general",
+      shapes: [
+        {
+          id: "shape-1",
+          seq: 1,
+          type: "RECT",
+          data: sampleRect,
+          authorId: "alice-id",
+          createdAt: "2026-12-03T12:00:00.000Z",
+        },
+      ],
+      members: [],
+    });
+    engine.setTool("eraser");
+
+    const interactive = container.querySelectorAll("canvas")[1]!;
+    interactive.dispatchEvent(
+      new MouseEvent("pointerdown", { clientX: 60, clientY: 20, button: 0 }),
+    );
+    interactive.dispatchEvent(
+      new MouseEvent("pointerup", { clientX: 60, clientY: 20 }),
+    );
+
+    expect(send).toHaveBeenCalledWith({
+      type: "shape:erase",
+      roomId: "general",
+      ids: ["shape-1"],
+    });
+
+    send.mockClear();
+    engine.undo();
+
+    expect(send).toHaveBeenCalledWith({
+      type: "shape:add",
+      roomId: "general",
+      shape: { id: "shape-1", data: sampleRect },
     });
 
     engine.destroy();

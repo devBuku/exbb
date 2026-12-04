@@ -12,13 +12,16 @@ class FakeWebSocket {
 
   readyState = FakeWebSocket.CONNECTING;
   sent: string[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: ((event: { code: number }) => void) | null = null;
-  onerror: (() => void) | null = null;
+  private listeners = new Map<string, Array<(event: unknown) => void>>();
 
   constructor(public readonly url: string) {
     FakeWebSocket.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
   }
 
   send(data: string): void {
@@ -28,21 +31,25 @@ class FakeWebSocket {
   close(): void {
     if (this.readyState === FakeWebSocket.CLOSED) return;
     this.readyState = FakeWebSocket.CLOSED;
-    this.onclose?.({ code: 1000 });
+    this.emit("close", { code: 1000 });
   }
 
   open(): void {
     this.readyState = FakeWebSocket.OPEN;
-    this.onopen?.();
+    this.emit("open", {});
   }
 
   serverClose(code: number): void {
     this.readyState = FakeWebSocket.CLOSED;
-    this.onclose?.({ code });
+    this.emit("close", { code });
   }
 
   receive(payload: unknown): void {
-    this.onmessage?.({ data: JSON.stringify(payload) });
+    this.emit("message", { data: JSON.stringify(payload) });
+  }
+
+  private emit(type: string, event: unknown): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }
 

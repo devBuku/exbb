@@ -42,5 +42,9 @@ export function createShapeStore() {
     return result;
   }
 
-  return { add, remove, replace, list };
+  function get(id: string): CanvasShape | undefined {
+    return shapes.get(id);
+  }
+
+  return { add, get, remove, replace, list };
 }
