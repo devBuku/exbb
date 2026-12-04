@@ -1,8 +1,9 @@
 # exbb
 
-A collaborative whiteboard: authenticated rooms, real-time shapes, and a
-persistent eraser. Turborepo monorepo with a Next.js frontend, an Express API,
-a WebSocket server, and Postgres (Prisma + pgvector).
+A collaborative whiteboard: authenticated, link-joinable rooms with real-time
+rectangles, ellipses, arrows and freehand strokes, a live eraser, undo/redo,
+pan/zoom and PNG export. Turborepo monorepo with a Next.js frontend, an
+Express API, a WebSocket server, and Postgres (Prisma + pgvector).
 
 ## Prerequisites
 
@@ -64,6 +65,10 @@ use one parent domain or a reverse proxy and set `COOKIE_DOMAIN`.
   snapshot arrives over WebSocket.
 - Shapes live in the `Shape` table. Erasing is a soft delete (`erasedAt`), so
   undo can revive the same id. Text chat still uses the `Chat` table.
+- Canvas tools: Move, Rectangle, Ellipse, Arrow, Pencil, Eraser, plus colour,
+  stroke width, undo/redo and PNG export. Shortcuts: `V R O A P E`,
+  `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`; hold `Space` to pan, `Ctrl/Cmd+wheel` to
+  zoom.
 
 ## WebSocket protocol
 
